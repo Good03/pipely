@@ -283,7 +283,7 @@ func TestGroupDialogActionButtonsAndArrowNavigation(t *testing.T) {
 		for col := x; col < x+width; col++ {
 			_, _, style, _ := screen.GetContent(col, y)
 			_, background, _ := style.Decompose()
-			if background != dialogBackground {
+			if background != surface {
 				t.Fatal("inactive action button created a separate dark block")
 			}
 		}
@@ -302,7 +302,7 @@ func TestGroupDialogActionButtonsAndArrowNavigation(t *testing.T) {
 		for col := x; col < x+width; col++ {
 			_, _, style, _ := screen.GetContent(col, row)
 			_, background, _ := style.Decompose()
-			if background != dialogBackground {
+			if background != surface {
 				t.Fatal("inactive member table created a separate dark block")
 			}
 		}

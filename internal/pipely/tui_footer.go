@@ -9,7 +9,7 @@ import (
 )
 
 func (u *terminalUI) updateHints() {
-	common := "[#b694ff::b]↑↓[-:-:-] Move   [#b694ff::b]Enter[-:-:-] Select   [#b694ff::b]Esc[-:-:-] Back   [#b694ff::b]F1[-:-:-] Help   [#b694ff::b]F2[-:-:-] Copy"
+	common := accentTag + "↑↓" + resetTag + " Move   " + accentTag + "Enter" + resetTag + " Select   " + accentTag + "Esc" + resetTag + " Back   " + accentTag + "F1" + resetTag + " Help   " + accentTag + "F2" + resetTag + " Copy"
 	actions := "Ctrl-Y Copy error   F3 Mouse capture"
 	switch u.screen {
 	case "pipelines":
@@ -73,7 +73,7 @@ func (u *terminalUI) updateHints() {
 	shortcuts := strings.Split(actions, "   ")
 	for i, shortcut := range shortcuts {
 		key, description, _ := strings.Cut(shortcut, " ")
-		shortcuts[i] = "[#b694ff::b]" + tview.Escape(key) + "[-:-:-] " + tview.Escape(description)
+		shortcuts[i] = accentTag + tview.Escape(key) + resetTag + " " + tview.Escape(description)
 	}
 	u.hints.SetText(common + "\n" + strings.Join(shortcuts, "   "))
 }
@@ -87,7 +87,7 @@ func (u *terminalUI) reportError(err error) {
 	}
 }
 func (u *terminalUI) status(s string) {
-	u.footer.SetText("[#b694ff::b] STATUS [-:-:-]  " + tview.Escape(s))
+	u.footer.SetText(accentTag + " STATUS " + resetTag + "  " + tview.Escape(s))
 	if (u.screen == "timeline" || u.screen == "logs") && u.client != nil && u.build.ID > 0 {
 		u.footer.SetText(u.footer.GetText(false) + " · [::u:" + u.client.RunURL(u.build.ID) + "]Open in ADO[::U:-]")
 	}
@@ -122,5 +122,5 @@ func (u *terminalUI) footerNoticeMouse(action tview.MouseAction, event *tcell.Ev
 }
 
 func (u *terminalUI) title() {
-	u.header.SetText(fmt.Sprintf("[#b694ff::b] PIPELY [-:-:-]  %s / %s", tview.Escape(u.config.Org), tview.Escape(u.config.Project)))
+	u.header.SetText(fmt.Sprintf(accentTag+" PIPELY "+resetTag+"  %s / %s", tview.Escape(u.config.Org), tview.Escape(u.config.Project)))
 }

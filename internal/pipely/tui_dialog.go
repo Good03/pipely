@@ -7,10 +7,8 @@ import (
 	"github.com/rivo/tview"
 )
 
-var dialogBackground = tcell.NewHexColor(0x30263e)
-
 func dialogButtonStyle() tcell.Style {
-	return tcell.StyleDefault.Background(dialogBackground).Foreground(tview.Styles.PrimaryTextColor)
+	return tcell.StyleDefault.Background(surface).Foreground(tview.Styles.PrimaryTextColor)
 }
 
 func dialogSelectedStyle() tcell.Style {
@@ -20,7 +18,7 @@ func dialogSelectedStyle() tcell.Style {
 func styleDialogTable(table *tview.Table) {
 	for row := 0; row < table.GetRowCount(); row++ {
 		for col := 0; col < table.GetColumnCount(); col++ {
-			table.GetCell(row, col).SetBackgroundColor(dialogBackground)
+			table.GetCell(row, col).SetBackgroundColor(surface)
 		}
 	}
 	if table.HasFocus() {
@@ -55,7 +53,7 @@ func newDialogActions(content tview.Primitive, actions *tview.Form) *dialogActio
 }
 
 func newCenteredDialog(widget tview.Primitive, title string) *centeredDialog {
-	background := dialogBackground
+	background := surface
 	plain := tcell.StyleDefault.Background(charcoal).Foreground(tview.Styles.PrimaryTextColor)
 	selected := dialogSelectedStyle()
 	switch w := widget.(type) {
@@ -248,8 +246,6 @@ func isChoiceScreen(name string) bool {
 
 // Message dialogs use the same frame, padding, and action row as other pickers.
 func (u *terminalUI) messageDialog(page, title, text string, labels []string, selected func(int)) {
-	focus := u.app.GetFocus()
-	u.overlayFocus[page] = focus
 	view := tview.NewTextView().SetText(text).SetWrap(true).SetWordWrap(true).SetScrollable(true)
 	actions := tview.NewForm()
 	for i, label := range labels {
@@ -274,8 +270,15 @@ func (u *terminalUI) messageDialog(page, title, text string, labels []string, se
 		return event
 	})
 	panel := newCenteredDialog(newDialogActions(view, actions), title)
+	u.openOverlay(page, panel, actions)
+}
+
+// openOverlay shows a page above the main layout and remembers the focus to
+// restore when closeOverlay removes it.
+func (u *terminalUI) openOverlay(page string, panel, focus tview.Primitive) {
+	u.overlayFocus[page] = u.app.GetFocus()
 	u.pages.AddPage(page, panel, true, true)
-	u.app.SetFocus(actions)
+	u.app.SetFocus(focus)
 }
 
 func (u *terminalUI) closeOverlay(page string) {

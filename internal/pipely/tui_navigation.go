@@ -178,13 +178,7 @@ func (u *terminalUI) setBack(name string) {
 	case "projects":
 		u.back = u.contextForm
 	case "auth":
-		u.back = func() {
-			if u.client != nil {
-				u.home()
-			} else {
-				u.contextForm()
-			}
-		}
+		u.back = u.leaveAuth
 	case "runs", "active-runs", "yaml":
 		u.back = u.home
 	case "timeline":
@@ -207,6 +201,15 @@ func (u *terminalUI) setBack(name string) {
 				u.home()
 			}
 		}
+	}
+}
+
+// leaveAuth returns to the pipelines once connected, otherwise to context setup.
+func (u *terminalUI) leaveAuth() {
+	if u.client != nil {
+		u.home()
+	} else {
+		u.contextForm()
 	}
 }
 func nativeCopy(ctx context.Context, text string) error {

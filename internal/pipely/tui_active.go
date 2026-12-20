@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -12,7 +11,7 @@ import (
 
 func (u *terminalUI) newTabs() *tview.Table {
 	tabs := tview.NewTable().SetSelectable(false, true)
-	background := tcell.NewHexColor(0x30263e)
+	background := surface
 	tabs.SetBorder(true).SetBorderColor(purple)
 	tabs.SetBackgroundColor(background)
 	focusTableSelection(tabs, tcell.StyleDefault.Background(background).Foreground(purple).Bold(true).Underline(true))
@@ -56,7 +55,7 @@ func (u *terminalUI) updateTabs() {
 	for i, name := range []string{"Pipelines", "Active runs", "Groups"} {
 		c := u.tabs.GetCell(0, i)
 		c.SetText("  " + name + "  ")
-		c.SetTextColor(tcell.NewHexColor(0xc9bedb))
+		c.SetTextColor(textMuted)
 		c.SetAttributes(tcell.AttrBold)
 		if i == active {
 			c.SetText("  ● " + name + "  ")
@@ -68,6 +67,29 @@ func (u *terminalUI) updateTabs() {
 		u.tabs.Select(0, active)
 	}
 }
+
+// runTable lists builds as Run, <label>, Status and Branch columns.
+// Callers add their own handlers, then addRunLinks in column 4.
+func runTable(builds []Build, label string, value func(Build) string) *tview.Table {
+	t := table()
+	headers(t, "Run", label, "Status", "Branch")
+	for i, b := range builds {
+		t.SetCell(i+1, 0, cell(strconv.Itoa(b.ID)))
+		t.SetCell(i+1, 1, cell(value(b)))
+		t.SetCell(i+1, 2, cell(b.State()))
+		t.SetCell(i+1, 3, cell(ShortBranch(b.SourceBranch)))
+	}
+	return t
+}
+
+func buildIDs(builds []Build) []int {
+	ids := make([]int, len(builds))
+	for i, b := range builds {
+		ids[i] = b.ID
+	}
+	return ids
+}
+
 func (u *terminalUI) activeRunsScreen() {
 	t := table()
 	u.show("active-runs", "Active pipeline runs", t)
@@ -103,14 +125,7 @@ func (u *terminalUI) loadActiveRunsWithProjects(refreshProjects bool) {
 	})
 }
 func (u *terminalUI) renderActiveRuns(runs []Build) {
-	t := table()
-	headers(t, "Run", "Pipeline", "Status", "Branch")
-	for i, b := range runs {
-		t.SetCell(i+1, 0, cell(strconv.Itoa(b.ID)))
-		t.SetCell(i+1, 1, cell(b.Definition.Name))
-		t.SetCell(i+1, 2, cell(b.State()))
-		t.SetCell(i+1, 3, cell(strings.TrimPrefix(b.SourceBranch, "refs/heads/")))
-	}
+	t := runTable(runs, "Pipeline", func(b Build) string { return b.Definition.Name })
 	t.SetSelectedFunc(func(row, _ int) {
 		if row > 0 && row <= len(runs) {
 			u.runOrigin = "active-runs"
@@ -130,11 +145,7 @@ func (u *terminalUI) renderActiveRuns(runs []Build) {
 		}
 		return vimTable(t, e)
 	})
-	ids := make([]int, len(runs))
-	for i, run := range runs {
-		ids[i] = run.ID
-	}
-	u.addRunLinks(t, 4, ids)
+	u.addRunLinks(t, 4, buildIDs(runs))
 	u.replace(t)
 	u.status(fmt.Sprintf("%d active runs · %s", len(runs), u.config.Project))
 }

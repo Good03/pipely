@@ -13,7 +13,7 @@ func styledLog(text string) string {
 		case strings.Contains(lower, "##[warning]") || strings.Contains(lower, `"level": "warn"`):
 			color = "#f4ce7b"
 		case strings.Contains(lower, "##[section]"):
-			color = "#b694ff"
+			color = accentHex
 		case strings.Contains(lower, "##[command]"):
 			color = "#77d9dc"
 		}

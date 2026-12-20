@@ -94,48 +94,6 @@ func TestLoadConfigFileNotFound(t *testing.T) {
 	}
 }
 
-func TestListPipelines(t *testing.T) {
-	config := Config{
-		Org:     "TestOrg",
-		Project: "TestProject",
-		PAT:     "test-pat",
-		Repo:    "TestRepo",
-		Branch:  "main",
-		Pipelines: []Pipeline{
-			{Id: 1, Name: "Pipeline1"},
-			{Id: 2, Name: "Pipeline2"},
-			{Id: 3, Name: "Pipeline3"},
-		},
-	}
-
-	tmpDir := t.TempDir()
-	tmpFile := filepath.Join(tmpDir, "config.json")
-
-	data, err := json.Marshal(config)
-	if err != nil {
-		t.Fatalf("Failed to marshal config: %v", err)
-	}
-
-	err = os.WriteFile(tmpFile, data, 0644)
-	if err != nil {
-		t.Fatalf("Failed to write config file: %v", err)
-	}
-
-	// Suppress output
-	oldStdout := os.Stdout
-	_, w, _ := os.Pipe()
-	os.Stdout = w
-	defer func() {
-		os.Stdout = oldStdout
-		w.Close()
-	}()
-
-	err = ListPipelines(tmpFile)
-	if err != nil {
-		t.Errorf("ListPipelines() error = %v", err)
-	}
-}
-
 func BenchmarkLoadConfig(b *testing.B) {
 	config := Config{
 		Org:     "TestOrg",

@@ -306,8 +306,8 @@ func TestMessageAndDiagnosticDialogsShareLayoutAndScroll(t *testing.T) {
 				}
 				_, _, style, _ := screen.GetContent(x+1, y+1)
 				_, background, _ := style.Decompose()
-				if background != dialogBackground {
-					t.Fatalf("overlay used a different surface color: got %v at %d,%d, expected %v", background, x+1, y+1, dialogBackground)
+				if background != surface {
+					t.Fatalf("overlay used a different surface color: got %v at %d,%d, expected %v", background, x+1, y+1, surface)
 				}
 			}
 			sendUI(u, tcell.KeyPgDn, 0)

@@ -217,15 +217,15 @@ func (c *Client) Metadata(ctx context.Context, id int, branch string) (Metadata,
 	if e != nil {
 		return Metadata{}, fmt.Errorf("list repository branches: %w", e)
 	}
-	m := Metadata{DefaultBranch: strings.TrimPrefix(repo.DefaultBranch, "refs/heads/")}
+	m := Metadata{DefaultBranch: ShortBranch(repo.DefaultBranch)}
 	for _, r := range refs {
-		m.Branches = append(m.Branches, strings.TrimPrefix(r.Name, "refs/heads/"))
+		m.Branches = append(m.Branches, ShortBranch(r.Name))
 	}
 	sort.Strings(m.Branches)
 	if branch == "" {
 		branch = m.DefaultBranch
 	}
-	branch = strings.TrimPrefix(branch, "refs/heads/")
+	branch = ShortBranch(branch)
 	m.Branch = branch
 	if branch == "" {
 		return m, fmt.Errorf("repository has no default branch")
@@ -261,11 +261,7 @@ func (c *Client) Prepare(ctx context.Context, opts RunOptions) (Plan, error) {
 	}
 	body := map[string]any{"previewRun": true, "templateParameters": opts.Parameters}
 	if opts.Branch != "" {
-		ref := opts.Branch
-		if !strings.HasPrefix(ref, "refs/") {
-			ref = "refs/heads/" + ref
-		}
-		body["resources"] = map[string]any{"repositories": map[string]any{"self": map[string]string{"refName": ref}}}
+		body["resources"] = map[string]any{"repositories": map[string]any{"self": map[string]string{"refName": BranchRef(opts.Branch)}}}
 	}
 	var preview struct {
 		FinalYAML string `json:"finalYaml"`
@@ -335,6 +331,10 @@ func (c *Client) PrepareGroup(ctx context.Context, g Group) ([]Plan, error) {
 	}
 	return plans, nil
 }
+
+// DefaultGroupConcurrency is how many group members are queued at once by default.
+const DefaultGroupConcurrency = 4
+
 func (c *Client) LaunchGroup(ctx context.Context, plans []Plan, concurrency int) ([]GroupResult, error) {
 	if concurrency < 1 {
 		return nil, fmt.Errorf("concurrency must be positive")

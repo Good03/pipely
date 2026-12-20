@@ -12,9 +12,6 @@ import (
 	"github.com/rivo/tview"
 )
 
-var purple = tcell.NewHexColor(0xb694ff)
-var charcoal = tcell.NewHexColor(0x171522)
-
 type terminalUI struct {
 	app                *tview.Application
 	pages              *tview.Pages
@@ -58,6 +55,7 @@ type terminalUI struct {
 	build              Build
 	records            []Record
 	logID              int
+	logView            *tview.TextView
 	followLog          bool
 	groups             []Group
 	groupRuns          []GroupResult
@@ -91,13 +89,13 @@ func newTerminalUI(parent context.Context, cancel context.CancelFunc, c Config, 
 		openURL:      openBrowserLink,
 	}
 	tview.Styles.PrimitiveBackgroundColor = charcoal
-	tview.Styles.ContrastBackgroundColor = tcell.NewHexColor(0x30263e)
+	tview.Styles.ContrastBackgroundColor = surface
 	tview.Styles.MoreContrastBackgroundColor = charcoal
 	tview.Styles.BorderColor = purple
 	tview.Styles.TitleColor = purple
-	tview.Styles.PrimaryTextColor = tcell.NewHexColor(0xeee8fa)
-	tview.Styles.SecondaryTextColor = tcell.NewHexColor(0xc9bedb)
-	tview.Styles.TertiaryTextColor = tcell.NewHexColor(0xc9bedb)
+	tview.Styles.PrimaryTextColor = textPrimary
+	tview.Styles.SecondaryTextColor = textMuted
+	tview.Styles.TertiaryTextColor = textMuted
 	tview.Styles.InverseTextColor = charcoal
 	u.header = tview.NewTextView().SetDynamicColors(true)
 	u.footer = tview.NewTextView().SetDynamicColors(true).SetWrap(true).SetWordWrap(true)
@@ -173,11 +171,6 @@ func StartTUI(parent context.Context, c Config, path string) error {
 		}
 	}()
 	return u.app.Run()
-}
-func RunTui(c Config) {
-	if err := StartTUI(context.Background(), c, GetConfigPath()); err != nil {
-		fmt.Println(err)
-	}
 }
 func (u *terminalUI) show(name, title string, widget tview.Primitive) {
 	u.resetSearchMode()
@@ -503,10 +496,7 @@ func (u *terminalUI) contextScreen() {
 				u.reportError(e)
 				return
 			}
-			u.selected = map[int]bool{}
-			u.pipelines = nil
-			u.repositories = nil
-			u.selectedRepoID = ""
+			u.resetProjectState()
 			u.connect()
 		})
 	}
@@ -560,8 +550,8 @@ func (u *terminalUI) contextForm() {
 			u.reportError(e)
 			return
 		}
-		u.async(func() (func(), error) {
-			ps, e := cl.Projects(u.ctx)
+		u.asyncRead(func(ctx context.Context) (func(), error) {
+			ps, e := cl.Projects(ctx)
 			return func() {
 				list := tview.NewList().SetSelectedFocusOnly(true).ShowSecondaryText(false)
 				for _, p := range ps {
@@ -572,10 +562,7 @@ func (u *terminalUI) contextForm() {
 							u.reportError(e)
 							return
 						}
-						u.selected = map[int]bool{}
-						u.pipelines = nil
-						u.repositories = nil
-						u.selectedRepoID = ""
+						u.resetProjectState()
 						u.connect()
 					})
 				}
@@ -617,29 +604,19 @@ func (u *terminalUI) authForm() {
 			u.connect()
 		}
 	})
-	form.AddButton("Azure login", func() {
-		u.app.Suspend(func() {
-			if e := AzureLogin(u.ctx, false); e != nil {
-				fmt.Println(e)
-			}
-		})
-		u.status("Azure login finished; select az and Use authentication")
-	})
-	form.AddButton("Device login", func() {
-		u.app.Suspend(func() {
-			if e := AzureLogin(u.ctx, true); e != nil {
-				fmt.Println(e)
-			}
-		})
-		u.status("Azure login finished; select az and Use authentication")
-	})
-	form.AddButton("Back", func() {
-		if u.client != nil {
-			u.home()
-		} else {
-			u.contextForm()
+	azureLogin := func(device bool) func() {
+		return func() {
+			u.app.Suspend(func() {
+				if e := AzureLogin(u.ctx, device); e != nil {
+					fmt.Println(e)
+				}
+			})
+			u.status("Azure login finished; select az and Use authentication")
 		}
-	})
+	}
+	form.AddButton("Azure login", azureLogin(false))
+	form.AddButton("Device login", azureLogin(true))
+	form.AddButton("Back", u.leaveAuth)
 	u.show("auth", "Authentication", form)
 }
 func (u *terminalUI) runsScreen() {
@@ -649,17 +626,10 @@ func (u *terminalUI) runsScreen() {
 }
 func (u *terminalUI) loadRuns() {
 	cl, id := u.client, u.pipeline.Id
-	u.async(func() (func(), error) {
-		runs, e := cl.Runs(u.ctx, id)
+	u.asyncRead(func(ctx context.Context) (func(), error) {
+		runs, e := cl.Runs(ctx, id)
 		return func() {
-			t := table()
-			headers(t, "Run", "Number", "Status", "Branch")
-			for i, b := range runs {
-				t.SetCell(i+1, 0, cell(strconv.Itoa(b.ID)))
-				t.SetCell(i+1, 1, cell(b.BuildNumber))
-				t.SetCell(i+1, 2, cell(b.State()))
-				t.SetCell(i+1, 3, cell(strings.TrimPrefix(b.SourceBranch, "refs/heads/")))
-			}
+			t := runTable(runs, "Number", func(b Build) string { return b.BuildNumber })
 			t.SetSelectedFunc(func(row, _ int) {
 				if row > 0 && row <= len(runs) {
 					u.build = runs[row-1]
@@ -667,10 +637,6 @@ func (u *terminalUI) loadRuns() {
 				}
 			})
 			t.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-				if e.Key() == tcell.KeyEscape {
-					u.home()
-					return nil
-				}
 				switch e.Rune() {
 				case 'n':
 					u.runForm(u.pipeline, RunOptions{PipelineID: id})
@@ -681,11 +647,7 @@ func (u *terminalUI) loadRuns() {
 				}
 				return vimTable(t, e)
 			})
-			ids := make([]int, len(runs))
-			for i, run := range runs {
-				ids[i] = run.ID
-			}
-			u.addRunLinks(t, 4, ids)
+			u.addRunLinks(t, 4, buildIDs(runs))
 			u.replace(t)
 			u.status("Latest five runs + active runs")
 		}, e
@@ -757,12 +719,12 @@ func orderedRecords(records []Record) []Record {
 }
 func (u *terminalUI) loadTimeline() {
 	cl, id := u.client, u.build.ID
-	u.async(func() (func(), error) {
-		b, e := cl.Build(u.ctx, id)
+	u.asyncRead(func(ctx context.Context) (func(), error) {
+		b, e := cl.Build(ctx, id)
 		if e != nil {
 			return nil, e
 		}
-		records, e := cl.Timeline(u.ctx, id)
+		records, e := cl.Timeline(ctx, id)
 		if e != nil {
 			return func() {
 				u.build = b
@@ -772,7 +734,7 @@ func (u *terminalUI) loadTimeline() {
 				u.info("Run diagnostics · F2 copy", d.Report())
 			}, nil
 		}
-		approvals, approvalErr := cl.Approvals(u.ctx)
+		approvals, approvalErr := cl.Approvals(ctx)
 		return func() {
 			u.build = b
 			u.records = orderedRecords(records)
@@ -803,10 +765,6 @@ func (u *terminalUI) loadTimeline() {
 				}
 			})
 			t.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-				if e.Key() == tcell.KeyEscape {
-					u.runsScreen()
-					return nil
-				}
 				switch e.Rune() {
 				case 'e':
 					u.showRunIssues()
@@ -879,10 +837,6 @@ func (u *terminalUI) logScreen() {
 	u.followLog = true
 	v := tview.NewTextView().SetDynamicColors(true).SetScrollable(true).SetWrap(true)
 	v.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-		if e.Key() == tcell.KeyEscape {
-			u.timelineScreen()
-			return nil
-		}
 		if e.Rune() == 'o' {
 			u.linkPicker(v.GetText(true))
 			return nil
@@ -901,15 +855,16 @@ func (u *terminalUI) logScreen() {
 		}
 		return e
 	})
+	u.logView = v
 	u.show("logs", fmt.Sprintf("Run %d · Log %d · following", u.build.ID, u.logID), v)
 	u.loadLog()
 }
 func (u *terminalUI) loadLog() {
-	cl, id, log := u.client, u.build.ID, u.logID
-	u.async(func() (func(), error) {
-		text, e := cl.Log(u.ctx, id, log, 0)
+	cl, id, log, v := u.client, u.build.ID, u.logID, u.logView
+	u.asyncRead(func(ctx context.Context) (func(), error) {
+		text, e := cl.Log(ctx, id, log, 0)
 		return func() {
-			if v, ok := u.app.GetFocus().(*tview.TextView); ok {
+			if v != nil {
 				v.SetText(styledLog(text))
 				if u.followLog {
 					v.ScrollToEnd()
@@ -926,8 +881,8 @@ func (u *terminalUI) loadLog() {
 func (u *terminalUI) approvalScreen() {
 	cl := u.client
 	u.show("approvals", "Pending approvals · current project", tview.NewTextView())
-	u.async(func() (func(), error) {
-		as, e := cl.Approvals(u.ctx)
+	u.asyncRead(func(ctx context.Context) (func(), error) {
+		as, e := cl.Approvals(ctx)
 		return func() {
 			v := tview.NewTextView().SetScrollable(true)
 			var b strings.Builder
@@ -944,14 +899,6 @@ func (u *terminalUI) approvalScreen() {
 			}
 			v.SetText(b.String())
 			v.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-				if e.Key() == tcell.KeyEscape {
-					if u.build.ID > 0 {
-						u.timelineScreen()
-					} else {
-						u.home()
-					}
-					return nil
-				}
 				if e.Rune() == 'r' {
 					u.approvalScreen()
 					return nil
@@ -1137,13 +1084,7 @@ func (u *terminalUI) saveMemberForm(opts RunOptions) {
 			u.reportError(err)
 			return
 		}
-		g.Members = append([]RunOptions(nil), g.Members...)
-		for i, member := range g.Members {
-			if member.PipelineID == opts.PipelineID {
-				g.Members[i] = opts
-				break
-			}
-		}
+		g.UpsertMember(opts)
 		if err := u.persistGroup(g); err != nil {
 			u.reportError(err)
 			return
@@ -1169,17 +1110,7 @@ func (u *terminalUI) groupNameForm(members []RunOptions, appendMember bool) {
 		if appendMember {
 			if old, e := FindGroup(u.config, g.Name); e == nil {
 				g = old
-				g.Members = append([]RunOptions(nil), old.Members...)
-				found := false
-				for i, m := range g.Members {
-					if m.PipelineID == members[0].PipelineID {
-						g.Members[i] = members[0]
-						found = true
-					}
-				}
-				if !found {
-					g.Members = append(g.Members, members[0])
-				}
+				g.UpsertMember(members[0])
 			}
 		}
 		if e := u.persistGroup(g); e != nil {
@@ -1194,12 +1125,7 @@ func (u *terminalUI) groupNameForm(members []RunOptions, appendMember bool) {
 }
 func (u *terminalUI) groupScreen() {
 	u.editingGroupName = ""
-	u.groups = nil
-	for _, g := range u.config.Groups {
-		if g.Org == u.config.Org && g.Project == u.config.Project {
-			u.groups = append(u.groups, g)
-		}
-	}
+	u.groups = u.config.GroupsInContext()
 	t := table()
 	headers(t, "Group", "Project", "Pipelines")
 	for i, g := range u.groups {
@@ -1223,10 +1149,6 @@ func (u *terminalUI) groupScreen() {
 		}
 		if e.Rune() == 'r' {
 			u.refreshProjectList()
-			return nil
-		}
-		if e.Key() == tcell.KeyEscape {
-			u.home()
 			return nil
 		}
 		return vimTable(t, e)
@@ -1267,10 +1189,6 @@ func (u *terminalUI) renderGroupResults(states map[int]string, initial bool) {
 		}
 	})
 	t.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-		if e.Key() == tcell.KeyEscape {
-			u.groupScreen()
-			return nil
-		}
 		return vimTable(t, e)
 	})
 	ids := make([]int, len(results))
@@ -1294,8 +1212,6 @@ func (u *terminalUI) help() {
 }
 
 func (u *terminalUI) info(title, text string) {
-	focus := u.app.GetFocus()
-	u.overlayFocus["info"] = focus
 	view := tview.NewTextView().SetDynamicColors(true).SetText(hyperlinkText(text)).SetScrollable(true)
 	title = strings.TrimSuffix(title, " · F2 copy")
 	view.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
@@ -1303,27 +1219,21 @@ func (u *terminalUI) info(title, text string) {
 			u.linkPicker(text)
 			return nil
 		}
-		if e.Key() == tcell.KeyEscape {
-			u.pages.RemovePage("info")
-			u.app.SetFocus(focus)
-			return nil
-		}
 		return e
 	})
-	u.pages.AddPage("info", newCenteredDialog(view, title), true, true)
-	u.app.SetFocus(view)
+	u.openOverlay("info", newCenteredDialog(view, title), view)
 }
 
 func (u *terminalUI) loadGroupStatuses() {
 	cl := u.client
 	results := append([]GroupResult(nil), u.groupRuns...)
-	u.async(func() (func(), error) {
+	u.asyncRead(func(ctx context.Context) (func(), error) {
 		states := map[int]string{}
 		for _, r := range results {
 			if r.RunID <= 0 {
 				continue
 			}
-			b, e := cl.Build(u.ctx, r.RunID)
+			b, e := cl.Build(ctx, r.RunID)
 			if e != nil {
 				states[r.RunID] = "Status unavailable"
 			} else {
@@ -1335,13 +1245,7 @@ func (u *terminalUI) loadGroupStatuses() {
 }
 
 func (u *terminalUI) saveSettings() error {
-	if e := SaveSettings(u.path, u.config); e != nil {
-		return e
-	}
-	u.config.PAT = ""
-	u.config.LegacyPATOrg = ""
-	u.config.Version = 2
-	return nil
+	return u.commitConfig(u.config)
 }
 
 // tview can loop when navigating an all-unselectable table whose draw advanced
