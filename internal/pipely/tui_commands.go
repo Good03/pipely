@@ -88,7 +88,7 @@ func (u *terminalUI) executeCommand(text string) bool {
 			}
 			u.approvalScreen()
 		}
-	case "refresh":
+	case "refresh", "fetch":
 		action = func() {
 			if u.client == nil {
 				u.status("Select a project and authenticate first")

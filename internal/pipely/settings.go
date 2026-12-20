@@ -25,7 +25,7 @@ type Group struct {
 func ReadSettings(path string) (Config, error) {
 	c, err := LoadConfig(path)
 	if os.IsNotExist(err) {
-		return Config{Version: 2, Auth: "az", Branch: "main"}, nil
+		return Config{Version: 2, Auth: "az"}, nil
 	}
 	if err != nil {
 		return c, err
@@ -36,9 +36,6 @@ func ReadSettings(path string) (Config, error) {
 		} else {
 			c.Auth = "az"
 		}
-	}
-	if c.Branch == "" {
-		c.Branch = "main"
 	}
 	if c.Org != "" && c.Project != "" {
 		c.RememberContext(c.Org, c.Project)
@@ -72,7 +69,13 @@ func SaveSettings(path string, c Config) error {
 		c.PAT = ""
 	}
 	c.markSaved()
-	data, err := json.MarshalIndent(c, "", "  ")
+	return writeJSONAtomic(path, c)
+}
+
+// writeJSONAtomic writes v as indented JSON through a temporary file and a
+// rename, so readers never see a partially written file.
+func writeJSONAtomic(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
