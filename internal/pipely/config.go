@@ -2,7 +2,6 @@ package pipely
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -36,17 +35,6 @@ func LoadConfig(path string) (Config, error) {
 	return c, e
 }
 
-// ListPipelines reads the legacy saved selection. Live discovery uses Client.Pipelines.
-func ListPipelines(path string) error {
-	c, e := LoadConfig(path)
-	if e != nil {
-		return e
-	}
-	for _, p := range c.Pipelines {
-		fmt.Printf("%d  %s\n", p.Id, p.Name)
-	}
-	return nil
-}
 func GetConfigPath() string {
 	dir, e := os.UserConfigDir()
 	if e != nil {

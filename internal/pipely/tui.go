@@ -174,11 +174,6 @@ func StartTUI(parent context.Context, c Config, path string) error {
 	}()
 	return u.app.Run()
 }
-func RunTui(c Config) {
-	if err := StartTUI(context.Background(), c, GetConfigPath()); err != nil {
-		fmt.Println(err)
-	}
-}
 func (u *terminalUI) show(name, title string, widget tview.Primitive) {
 	u.resetSearchMode()
 	if u.screenCancel != nil {
@@ -667,10 +662,6 @@ func (u *terminalUI) loadRuns() {
 				}
 			})
 			t.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-				if e.Key() == tcell.KeyEscape {
-					u.home()
-					return nil
-				}
 				switch e.Rune() {
 				case 'n':
 					u.runForm(u.pipeline, RunOptions{PipelineID: id})
@@ -803,10 +794,6 @@ func (u *terminalUI) loadTimeline() {
 				}
 			})
 			t.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-				if e.Key() == tcell.KeyEscape {
-					u.runsScreen()
-					return nil
-				}
 				switch e.Rune() {
 				case 'e':
 					u.showRunIssues()
@@ -879,10 +866,6 @@ func (u *terminalUI) logScreen() {
 	u.followLog = true
 	v := tview.NewTextView().SetDynamicColors(true).SetScrollable(true).SetWrap(true)
 	v.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-		if e.Key() == tcell.KeyEscape {
-			u.timelineScreen()
-			return nil
-		}
 		if e.Rune() == 'o' {
 			u.linkPicker(v.GetText(true))
 			return nil
@@ -944,14 +927,6 @@ func (u *terminalUI) approvalScreen() {
 			}
 			v.SetText(b.String())
 			v.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-				if e.Key() == tcell.KeyEscape {
-					if u.build.ID > 0 {
-						u.timelineScreen()
-					} else {
-						u.home()
-					}
-					return nil
-				}
 				if e.Rune() == 'r' {
 					u.approvalScreen()
 					return nil
@@ -1225,10 +1200,6 @@ func (u *terminalUI) groupScreen() {
 			u.refreshProjectList()
 			return nil
 		}
-		if e.Key() == tcell.KeyEscape {
-			u.home()
-			return nil
-		}
 		return vimTable(t, e)
 	})
 	u.show("groups", "Project groups", t)
@@ -1267,10 +1238,6 @@ func (u *terminalUI) renderGroupResults(states map[int]string, initial bool) {
 		}
 	})
 	t.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-		if e.Key() == tcell.KeyEscape {
-			u.groupScreen()
-			return nil
-		}
 		return vimTable(t, e)
 	})
 	ids := make([]int, len(results))
@@ -1301,11 +1268,6 @@ func (u *terminalUI) info(title, text string) {
 	view.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
 		if e.Rune() == 'o' {
 			u.linkPicker(text)
-			return nil
-		}
-		if e.Key() == tcell.KeyEscape {
-			u.pages.RemovePage("info")
-			u.app.SetFocus(focus)
 			return nil
 		}
 		return e

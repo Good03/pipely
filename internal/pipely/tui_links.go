@@ -191,14 +191,6 @@ func (u *terminalUI) linkPicker(text string) {
 			u.openLink(target)
 		})
 	}
-	list.SetInputCapture(func(e *tcell.EventKey) *tcell.EventKey {
-		if e.Key() == tcell.KeyEscape {
-			u.pages.RemovePage("links")
-			u.app.SetFocus(focus)
-			return nil
-		}
-		return e
-	})
 	u.pages.AddPage("links", newCenteredDialog(list, "Links"), true, true)
 	u.app.SetFocus(list)
 }
