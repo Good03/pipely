@@ -113,6 +113,7 @@ func (u *terminalUI) switchProject(name string) {
 	cl := *u.client
 	cl.Project = name
 	u.client = &cl
+	fresh := u.useCachedCatalog()
 	switch screen {
 	case "groups":
 		u.groupScreen()
@@ -120,7 +121,11 @@ func (u *terminalUI) switchProject(name string) {
 		u.activeRunsScreen()
 	default:
 		u.home() // Cancels reads for the previous project and advances the generation.
-		u.refreshPipelines()
+		if fresh {
+			u.status(u.cacheStatus())
+		} else {
+			u.refreshPipelines()
+		}
 	}
 	u.app.SetFocus(u.projectTable)
 }
@@ -156,6 +161,7 @@ func (u *terminalUI) refreshProjectList() {
 		projects, err := cl.Projects(ctx)
 		return func() {
 			u.projects, u.projectsOrg = projects, cl.Org
+			u.saveProjectsToCache(cl.Org, projects)
 			u.renderProjects()
 		}, err
 	})

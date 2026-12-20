@@ -94,6 +94,11 @@ The sidebar lists accessible projects in the selected organization above the
 current project's repositories. Press Up from the first repository to focus
 projects; press Enter to switch. Press `r` to refresh newly created projects.
 
+Projects, repositories, and pipelines are cached locally, so the TUI opens
+without waiting for Azure DevOps. Cached lists are reused for up to 24 hours;
+the status line shows when they were fetched. Press `r` (or run `:fetch`) to
+download them again. Run status, logs, and approvals are always loaded live.
+
 The **Active runs** and **Groups** tabs also have a project sidebar. Press Left
 to focus it and Enter on a project to filter the current tab. New groups belong
 to the project whose pipelines you selected; the save form shows the assignment.
@@ -116,6 +121,22 @@ pipely logs 1234 7 --follow
 pipely runs cancel 1234
 pipely runs retry 1234
 ```
+
+Download projects, repositories, and pipelines into the local cache, then list
+them without calling Azure DevOps:
+
+```sh
+pipely fetch            # current organization/project
+pipely fetch --all      # every saved context
+pipely pipeline list --cached
+pipely repo list --cached
+pipely context projects --cached
+```
+
+The cache lives in your user cache folder (for example `~/.cache/pipely/cache.json`
+on Linux) and never contains credentials. Deleting it is always safe. Settings
+you choose, such as contexts, authentication mode, and groups, stay in the
+configuration file.
 
 Stage IDs are case-sensitive. Find log IDs with `runs status`. Use `--json` for
 structured output and `pipely COMMAND --help` for options.

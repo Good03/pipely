@@ -6,20 +6,18 @@ import (
 	"path/filepath"
 )
 
-// Config retains legacy fields so existing installations can migrate safely.
-// New settings keep credentials in the OS credential store or environment.
+// Config holds settings the user chooses. Data fetched from Azure DevOps is
+// kept separately in the cache (see cache.go). PAT is read only to migrate a
+// legacy plaintext token into the OS credential store.
 type Config struct {
-	Version      int        `json:"version,omitempty"`
-	Auth         string     `json:"auth,omitempty"`
-	Contexts     []Context  `json:"contexts,omitempty"`
-	Groups       []Group    `json:"groups,omitempty"`
-	Org          string     `json:"org"`
-	Project      string     `json:"project"`
-	PAT          string     `json:"pat,omitempty"`
-	LegacyPATOrg string     `json:"-"`
-	Repo         string     `json:"repo,omitempty"`
-	Branch       string     `json:"branch,omitempty"`
-	Pipelines    []Pipeline `json:"pipelines,omitempty"`
+	Version      int       `json:"version,omitempty"`
+	Auth         string    `json:"auth,omitempty"`
+	Contexts     []Context `json:"contexts,omitempty"`
+	Groups       []Group   `json:"groups,omitempty"`
+	Org          string    `json:"org"`
+	Project      string    `json:"project"`
+	PAT          string    `json:"pat,omitempty"`
+	LegacyPATOrg string    `json:"-"`
 }
 
 func LoadConfig(path string) (Config, error) {

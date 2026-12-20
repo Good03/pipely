@@ -145,12 +145,14 @@ func init() {
 	rootCmd.PersistentFlags().StringVar(&projectFlag, "project", "", "Project override")
 	rootCmd.PersistentFlags().StringVar(&authFlag, "auth", "", "Authentication: az or pat")
 	rootCmd.PersistentFlags().BoolVar(&asJSON, "json", false, "JSON output")
+	rootCmd.PersistentFlags().StringVar(&cacheFile, "cache", p.GetCachePath(), "Cache file for fetched projects, repositories and pipelines")
+	addFetchCommand()
 	rootCmd.AddCommand(command("tui", "Open the Pipely terminal interface", cobra.NoArgs, func(cmd *cobra.Command, _ []string) error {
 		c, e := settings()
 		if e != nil {
 			return e
 		}
-		return p.StartTUI(cmd.Context(), c, configFile)
+		return p.StartTUI(cmd.Context(), c, configFile, cacheFile)
 	}))
 	auth := &cobra.Command{Use: "auth", Short: "Manage authentication"}
 	rootCmd.AddCommand(auth)
@@ -209,7 +211,15 @@ func init() {
 		return output(cmd, c.Contexts)
 	}))
 	contexts.AddCommand(command("use ORG PROJECT", "Save and select an organization/project", cobra.ExactArgs(2), useContext))
-	contexts.AddCommand(command("projects", "List projects in the selected organization", cobra.NoArgs, func(cmd *cobra.Command, _ []string) error {
+	var cachedProjectsFlag bool
+	contextProjects := command("projects", "List projects in the selected organization", cobra.NoArgs, func(cmd *cobra.Command, _ []string) error {
+		if cachedProjectsFlag {
+			v, e := cachedProjects()
+			if e != nil {
+				return e
+			}
+			return output(cmd, v)
+		}
 		c, e := settings()
 		if e != nil {
 			return e
@@ -226,7 +236,9 @@ func init() {
 			return e
 		}
 		return output(cmd, v)
-	}))
+	})
+	contextProjects.Flags().BoolVar(&cachedProjectsFlag, "cached", false, cachedFlagHelp)
+	contexts.AddCommand(contextProjects)
 	rootCmd.AddCommand(command("init ORG PROJECT", "Initialize an Azure CLI context", cobra.ExactArgs(2), useContext))
 	cfg := command("config", "Show configuration with credentials omitted", cobra.NoArgs, func(cmd *cobra.Command, _ []string) error {
 		c, e := settings()
@@ -240,7 +252,18 @@ func init() {
 	pipelines := &cobra.Command{Use: "pipeline", Short: "Discover pipelines and metadata"}
 	rootCmd.AddCommand(pipelines)
 	var repoFilter string
-	pipelineList := command("list", "List project pipelines, optionally filtered by repository", cobra.NoArgs, withClient(func(cmd *cobra.Command, cl *p.Client, _ []string) error {
+	var cachedPipelines bool
+	pipelineList := command("list", "List project pipelines, optionally filtered by repository", cobra.NoArgs, cachedOr(&cachedPipelines, func(cmd *cobra.Command) error {
+		catalog, e := cachedCatalog()
+		if e != nil {
+			return e
+		}
+		values, e := p.FilterRepositoryPipelines(catalog.Pipelines, repoFilter)
+		if e != nil {
+			return e
+		}
+		return output(cmd, values)
+	}, func(cmd *cobra.Command, cl *p.Client, _ []string) error {
 		var values []p.Pipeline
 		var e error
 		if repoFilter == "" {
@@ -257,16 +280,26 @@ func init() {
 		return output(cmd, values)
 	}))
 	pipelineList.Flags().StringVar(&repoFilter, "repo", "", "Source repository ID or name")
+	pipelineList.Flags().BoolVar(&cachedPipelines, "cached", false, cachedFlagHelp)
 	pipelines.AddCommand(pipelineList)
 	repositories := &cobra.Command{Use: "repo", Short: "Browse project repositories"}
 	rootCmd.AddCommand(repositories)
-	repositories.AddCommand(command("list", "List repositories in the current project", cobra.NoArgs, withClient(func(cmd *cobra.Command, cl *p.Client, _ []string) error {
+	var cachedRepos bool
+	repoList := command("list", "List repositories in the current project", cobra.NoArgs, cachedOr(&cachedRepos, func(cmd *cobra.Command) error {
+		catalog, e := cachedCatalog()
+		if e != nil {
+			return e
+		}
+		return output(cmd, catalog.Repositories)
+	}, func(cmd *cobra.Command, cl *p.Client, _ []string) error {
 		values, e := cl.Repositories(cmd.Context())
 		if e != nil {
 			return e
 		}
 		return output(cmd, values)
-	})))
+	}))
+	repoList.Flags().BoolVar(&cachedRepos, "cached", false, cachedFlagHelp)
+	repositories.AddCommand(repoList)
 	var metaBranch string
 	metadata := command("metadata ID", "Discover branches and runtime parameter definitions", cobra.ExactArgs(1), withRunID(func(cmd *cobra.Command, cl *p.Client, id int, a []string) error {
 		m, e := cl.Metadata(cmd.Context(), id, metaBranch)

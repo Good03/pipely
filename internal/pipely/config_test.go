@@ -4,86 +4,33 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestLoadConfig(t *testing.T) {
-	tests := []struct {
-		name      string
-		config    Config
-		expectErr bool
-	}{
-		{
-			name: "load valid config",
-			config: Config{
-				Org:     "TestOrg",
-				Project: "TestProject",
-				PAT:     "test-pat",
-				Repo:    "TestRepo",
-				Branch:  "main",
-				Pipelines: []Pipeline{
-					{Id: 1, Name: "Pipeline1"},
-					{Id: 2, Name: "Pipeline2"},
-					{Id: 3, Name: "Pipeline3"},
-				},
-			},
-			expectErr: false,
-		},
-		{
-			name: "load config with no pipelines",
-			config: Config{
-				Org:       "TestOrg",
-				Project:   "TestProject",
-				PAT:       "test-pat",
-				Repo:      "TestRepo",
-				Branch:    "develop",
-				Pipelines: []Pipeline{},
-			},
-			expectErr: false,
-		},
+	// Older versions saved repo, branch and a pipeline selection. Those keys
+	// are ignored now that fetched data lives in the cache.
+	legacy := `{"org":"TestOrg","project":"TestProject","pat":"test-pat","repo":"TestRepo","branch":"main","pipelines":[{"id":1,"name":"Pipeline1"}]}`
+	tmpFile := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(tmpFile, []byte(legacy), 0644); err != nil {
+		t.Fatal(err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// Create temp file
-			tmpDir := t.TempDir()
-			tmpFile := filepath.Join(tmpDir, "config.json")
-
-			// Marshal config to JSON and write to file
-			data, err := json.Marshal(tt.config)
-			if err != nil {
-				t.Fatalf("Failed to marshal config: %v", err)
-			}
-
-			err = os.WriteFile(tmpFile, data, 0644)
-			if err != nil {
-				t.Fatalf("Failed to write config file: %v", err)
-			}
-
-			// Load the config
-			got, err := LoadConfig(tmpFile)
-
-			if (err != nil) != tt.expectErr {
-				t.Errorf("LoadConfig() error = %v, expectErr %v", err, tt.expectErr)
-				return
-			}
-
-			if got.Org != tt.config.Org {
-				t.Errorf("LoadConfig() Org = %s, want %s", got.Org, tt.config.Org)
-			}
-
-			if got.Project != tt.config.Project {
-				t.Errorf("LoadConfig() Project = %s, want %s", got.Project, tt.config.Project)
-			}
-
-			if got.Branch != tt.config.Branch {
-				t.Errorf("LoadConfig() Branch = %s, want %s", got.Branch, tt.config.Branch)
-			}
-
-			if len(got.Pipelines) != len(tt.config.Pipelines) {
-				t.Errorf("LoadConfig() Pipelines length = %d, want %d", len(got.Pipelines), len(tt.config.Pipelines))
-			}
-		})
+	got, err := LoadConfig(tmpFile)
+	if err != nil {
+		t.Fatalf("LoadConfig() error = %v", err)
+	}
+	if got.Org != "TestOrg" || got.Project != "TestProject" || got.PAT != "test-pat" || got.LegacyPATOrg != "TestOrg" {
+		t.Fatalf("LoadConfig() = %+v", got)
+	}
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"repo"`, `"branch"`, `"pipelines"`} {
+		if strings.Contains(string(data), key) {
+			t.Errorf("saved config still contains %s: %s", key, data)
+		}
 	}
 }
 
@@ -96,18 +43,10 @@ func TestLoadConfigFileNotFound(t *testing.T) {
 
 func BenchmarkLoadConfig(b *testing.B) {
 	config := Config{
-		Org:     "TestOrg",
-		Project: "TestProject",
-		PAT:     "test-pat-12345",
-		Repo:    "TestRepo",
-		Branch:  "main",
-		Pipelines: []Pipeline{
-			{Id: 1, Name: "Pipeline1"},
-			{Id: 2, Name: "Pipeline2"},
-			{Id: 3, Name: "Pipeline3"},
-			{Id: 4, Name: "Pipeline4"},
-			{Id: 5, Name: "Pipeline5"},
-		},
+		Org:      "TestOrg",
+		Project:  "TestProject",
+		PAT:      "test-pat-12345",
+		Contexts: []Context{{"TestOrg", "TestProject"}, {"TestOrg", "Other"}},
 	}
 
 	tmpDir := b.TempDir()

@@ -115,6 +115,7 @@ func (u *terminalUI) loadActiveRunsWithProjects(refreshProjects bool) {
 		return func() {
 			if refreshProjects && projectErr == nil {
 				u.projects, u.projectsOrg = projects, cl.Org
+				u.saveProjectsToCache(cl.Org, projects)
 				u.renderProjects()
 			}
 			u.renderActiveRuns(runs)

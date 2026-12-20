@@ -31,6 +31,8 @@ type terminalUI struct {
 	cancel             context.CancelFunc
 	config             Config
 	path               string
+	cachePath          string
+	catalogFetchedAt   time.Time
 	client             *Client
 	generation         int
 	busy               bool
@@ -133,10 +135,13 @@ func newTerminalUI(parent context.Context, cancel context.CancelFunc, c Config, 
 	return u
 }
 
-func StartTUI(parent context.Context, c Config, path string) error {
+// StartTUI runs the terminal interface. configPath is the settings file;
+// cachePath is the fetched-data cache, or "" to disable caching.
+func StartTUI(parent context.Context, c Config, configPath, cachePath string) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	u := newTerminalUI(ctx, cancel, c, path)
+	u := newTerminalUI(ctx, cancel, c, configPath)
+	u.cachePath = cachePath
 	if c.Org == "" || c.Project == "" {
 		u.contextForm()
 	} else {
@@ -252,7 +257,12 @@ func (u *terminalUI) connect() {
 		return
 	}
 	u.client = cl
+	fresh := u.useCachedCatalog()
 	u.home()
+	if fresh {
+		u.status(u.cacheStatus())
+		return
+	}
 	u.refreshPipelines()
 }
 func table() *tview.Table {
@@ -459,6 +469,7 @@ func (u *terminalUI) refreshPipelines() {
 		return func() {
 			if projectErr == nil {
 				u.projects, u.projectsOrg = projects, cl.Org
+				u.saveProjectsToCache(cl.Org, projects)
 				if u.renderProjects != nil {
 					u.renderProjects()
 				}
@@ -470,6 +481,11 @@ func (u *terminalUI) refreshPipelines() {
 			u.pipelines = catalog.Pipelines
 			u.repositories = catalog.Repositories
 			u.repositoryNotice = catalog.Notice
+			u.catalogFetchedAt = time.Now()
+			if catalog.Notice == "" {
+				// A partial catalog (repository listing failed) is not cached.
+				u.writeCache(func(c *Cache) { c.SetCatalog(cl.Org, cl.Project, catalog, u.catalogFetchedAt) })
+			}
 			if u.renderRepositories != nil {
 				u.renderRepositories()
 			}
