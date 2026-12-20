@@ -15,7 +15,7 @@ func (u *terminalUI) runForm(p Pipeline, opts RunOptions) {
 }
 
 func (u *terminalUI) loadRunForm(p Pipeline, opts RunOptions, branches []string) {
-	opts.Branch = strings.TrimPrefix(opts.Branch, "refs/heads/")
+	opts.Branch = ShortBranch(opts.Branch)
 	f := tview.NewForm()
 	initializing := true
 	if len(branches) > 0 && u.editingGroupName == "" {

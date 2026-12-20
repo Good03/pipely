@@ -179,18 +179,13 @@ func (u *terminalUI) linkPicker(text string) {
 		u.status("No HTTP or HTTPS links in this text")
 		return
 	}
-	focus := u.app.GetFocus()
-	u.overlayFocus["links"] = focus
 	list := tview.NewList().SetSelectedFocusOnly(true).ShowSecondaryText(false)
 	for _, target := range links {
 		target := target
 		list.AddItem(tview.Escape(target), "", 0, func() {
-			u.pages.RemovePage("links")
-			delete(u.overlayFocus, "links")
-			u.app.SetFocus(focus)
+			u.closeOverlay("links")
 			u.openLink(target)
 		})
 	}
-	u.pages.AddPage("links", newCenteredDialog(list, "Links"), true, true)
-	u.app.SetFocus(list)
+	u.openOverlay("links", newCenteredDialog(list, "Links"), list)
 }

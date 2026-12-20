@@ -31,15 +31,18 @@ func preserveGroupOptions(existing, selected []RunOptions) []RunOptions {
 // Commit in-memory group changes only after the configuration is saved.
 func (u *terminalUI) persistGroup(g Group) error {
 	next := u.config
-	next.Groups = append([]Group(nil), u.config.Groups...)
 	if err := PutGroup(&next, g); err != nil {
 		return err
 	}
+	return u.commitConfig(next)
+}
+
+// commitConfig saves next and makes it the active configuration only on success.
+func (u *terminalUI) commitConfig(next Config) error {
 	if err := SaveSettings(u.path, next); err != nil {
 		return err
 	}
-	next.PAT, next.LegacyPATOrg = "", ""
-	next.Version = 2
+	next.markSaved()
 	u.config = next
 	return nil
 }
@@ -52,7 +55,7 @@ func groupMemberLabels(member RunOptions, pipelines []Pipeline, defaults map[int
 			break
 		}
 	}
-	branch := strings.TrimPrefix(member.Branch, "refs/heads/")
+	branch := ShortBranch(member.Branch)
 	if branch == "" {
 		branch = "Azure default branch"
 		if resolved := defaults[member.PipelineID]; resolved != "" {
@@ -110,11 +113,11 @@ func (u *terminalUI) groupDetail(g Group) {
 	populateBranches := func(discovered []string) {
 		choices := map[string]bool{}
 		for _, branch := range discovered {
-			choices[strings.TrimPrefix(branch, "refs/heads/")] = true
+			choices[ShortBranch(branch)] = true
 		}
-		choices[strings.TrimPrefix(g.Branch, "refs/heads/")] = true
+		choices[ShortBranch(g.Branch)] = true
 		for _, member := range g.Members {
-			choices[strings.TrimPrefix(member.Branch, "refs/heads/")] = true
+			choices[ShortBranch(member.Branch)] = true
 		}
 		delete(choices, "")
 		branches := make([]string, 0, len(choices))
@@ -125,7 +128,7 @@ func (u *terminalUI) groupDetail(g Group) {
 		options := append([]string{"Saved branches / Azure defaults"}, branches...)
 		selected := 0
 		for i, branch := range branches {
-			if branch == strings.TrimPrefix(g.Branch, "refs/heads/") {
+			if branch == ShortBranch(g.Branch) {
 				selected = i + 1
 			}
 		}
@@ -190,7 +193,7 @@ func (u *terminalUI) groupDetail(g Group) {
 				}
 				u.confirm(strings.TrimSpace(text.String()), func() {
 					u.async(func() (func(), error) {
-						results, launchErr := cl.LaunchGroup(u.ctx, plans, 4)
+						results, launchErr := cl.LaunchGroup(u.ctx, plans, DefaultGroupConcurrency)
 						return func() { u.groupResults(launchGroup, results, launchErr) }, nil
 					})
 				})
@@ -199,13 +202,12 @@ func (u *terminalUI) groupDetail(g Group) {
 	}
 	deleteGroup := func() {
 		u.confirm("Delete group "+g.Name+"?", func() {
-			for i, x := range u.config.Groups {
-				if x.Org == g.Org && x.Project == g.Project && x.Name == g.Name {
-					u.config.Groups = append(u.config.Groups[:i], u.config.Groups[i+1:]...)
-					break
-				}
+			next := u.config
+			if err := next.DeleteGroup(g.Name); err != nil {
+				u.reportError(err)
+				return
 			}
-			if err := u.saveSettings(); err != nil {
+			if err := u.commitConfig(next); err != nil {
 				u.reportError(err)
 				return
 			}

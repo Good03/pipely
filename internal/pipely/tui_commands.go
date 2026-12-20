@@ -7,8 +7,13 @@ import (
 	"github.com/rivo/tview"
 )
 
+const (
+	commandBarLabel       = " : Command "
+	commandBarPlaceholder = "Type to filter pipelines; Enter executes exit, help, active, groups…"
+)
+
 func (u *terminalUI) newCommandBar() *tview.InputField {
-	bar := tview.NewInputField().SetLabel(" : Command ").SetPlaceholder("Type to filter pipelines; Enter executes exit, help, active, groups…")
+	bar := tview.NewInputField().SetLabel(commandBarLabel).SetPlaceholder(commandBarPlaceholder)
 	bar.SetLabelColor(purple)
 	bar.SetChangedFunc(func(text string) {
 		if u.updatingCommandBar {

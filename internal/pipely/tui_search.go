@@ -59,6 +59,6 @@ func (u *terminalUI) resetSearchMode() {
 			u.commandBar.SetText("")
 			u.updatingCommandBar = false
 		}
-		u.commandBar.SetLabel(" : Command ").SetPlaceholder("Type to filter pipelines; Enter executes exit, help, active, groups…")
+		u.commandBar.SetLabel(commandBarLabel).SetPlaceholder(commandBarPlaceholder)
 	}
 }

@@ -105,12 +105,7 @@ func (u *terminalUI) switchProject(name string) {
 		u.reportError(err)
 		return
 	}
-	// A project change invalidates both selections and project-scoped data.
-	u.selected = map[int]bool{}
-	u.pipelines, u.repositories = nil, nil
-	u.selectedRepoID = ""
-	u.repositoryFilter, u.pipelineFilter = "", ""
-	u.repositoryNotice = ""
+	u.resetProjectState()
 	if u.client == nil {
 		u.connect()
 		return
@@ -128,6 +123,16 @@ func (u *terminalUI) switchProject(name string) {
 		u.refreshPipelines()
 	}
 	u.app.SetFocus(u.projectTable)
+}
+
+// resetProjectState clears selections, filters and data that belong to the
+// previous organization or project.
+func (u *terminalUI) resetProjectState() {
+	u.selected = map[int]bool{}
+	u.pipelines, u.repositories = nil, nil
+	u.selectedRepoID = ""
+	u.repositoryFilter, u.pipelineFilter = "", ""
+	u.repositoryNotice = ""
 }
 
 // Keep content as the main table so header and command-bar navigation enter it.

@@ -71,7 +71,7 @@ func SaveSettings(path string, c Config) error {
 		}
 		c.PAT = ""
 	}
-	c.Version = 2
+	c.markSaved()
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
@@ -95,15 +95,38 @@ func SaveSettings(path string, c Config) error {
 	return os.Rename(name, path)
 }
 
+// markSaved applies the normalisation that SaveSettings writes to disk,
+// so in-memory copies match the saved file.
+func (c *Config) markSaved() {
+	c.PAT = ""
+	c.LegacyPATOrg = ""
+	c.Version = 2
+}
+
 func StorePAT(org, pat string) error {
 	if strings.TrimSpace(org) == "" || strings.TrimSpace(pat) == "" {
 		return fmt.Errorf("organization and PAT are required")
 	}
 	return keyring.Set("pipely", org, pat)
 }
+func (g Group) inContext(org, project string) bool {
+	return g.Org == org && g.Project == project
+}
+
+// GroupsInContext returns the groups saved for the selected organization and project.
+func (c Config) GroupsInContext() []Group {
+	groups := []Group{}
+	for _, g := range c.Groups {
+		if g.inContext(c.Org, c.Project) {
+			groups = append(groups, g)
+		}
+	}
+	return groups
+}
+
 func FindGroup(c Config, name string) (Group, error) {
 	for _, g := range c.Groups {
-		if g.Name == name && g.Org == c.Org && g.Project == c.Project {
+		if g.Name == name && g.inContext(c.Org, c.Project) {
 			return g, nil
 		}
 	}
@@ -120,12 +143,43 @@ func PutGroup(c *Config, g Group) error {
 		}
 		seen[m.PipelineID] = true
 	}
-	for i, x := range c.Groups {
-		if x.Name == g.Name && x.Org == g.Org && x.Project == g.Project {
-			c.Groups[i] = g
+	groups := append([]Group(nil), c.Groups...)
+	for i, x := range groups {
+		if x.Name == g.Name && x.inContext(g.Org, g.Project) {
+			groups[i] = g
+			c.Groups = groups
 			return nil
 		}
 	}
-	c.Groups = append(c.Groups, g)
+	c.Groups = append(groups, g)
 	return nil
+}
+
+// DeleteGroup removes a group from the selected organization and project.
+// It builds a new slice so copies of the configuration are not modified.
+func (c *Config) DeleteGroup(name string) error {
+	if _, err := FindGroup(*c, name); err != nil {
+		return err
+	}
+	groups := make([]Group, 0, len(c.Groups))
+	for _, g := range c.Groups {
+		if g.Name != name || !g.inContext(c.Org, c.Project) {
+			groups = append(groups, g)
+		}
+	}
+	c.Groups = groups
+	return nil
+}
+
+// UpsertMember replaces the member with the same pipeline ID, or appends it.
+func (g *Group) UpsertMember(opts RunOptions) {
+	members := append([]RunOptions(nil), g.Members...)
+	for i, m := range members {
+		if m.PipelineID == opts.PipelineID {
+			members[i] = opts
+			g.Members = members
+			return
+		}
+	}
+	g.Members = append(members, opts)
 }

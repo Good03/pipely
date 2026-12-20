@@ -3,6 +3,7 @@ package pipely
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,9 +30,17 @@ func (p PATSource) Authorization(context.Context) (string, error) {
 	if p == "" {
 		return "", errors.New("PAT is empty")
 	}
-	r, _ := http.NewRequest("GET", "http://localhost", nil)
-	r.SetBasicAuth("", string(p))
-	return r.Header.Get("Authorization"), nil
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(":"+string(p))), nil
+}
+
+// PATFromEnv returns a PAT from AZURE_DEVOPS_EXT_PAT or PIPELY_PAT, in that order.
+func PATFromEnv() string {
+	for _, name := range []string{"AZURE_DEVOPS_EXT_PAT", "PIPELY_PAT"} {
+		if v := os.Getenv(name); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 type AZSource struct {
@@ -116,10 +125,7 @@ func NewClient(c Config) (*Client, error) {
 	case "", "az":
 		t = &AZSource{}
 	case "pat":
-		p := os.Getenv("AZURE_DEVOPS_EXT_PAT")
-		if p == "" {
-			p = os.Getenv("PIPELY_PAT")
-		}
+		p := PATFromEnv()
 		if p == "" && (c.LegacyPATOrg == "" || c.LegacyPATOrg == c.Org) {
 			p = c.PAT
 		}
@@ -135,12 +141,17 @@ func NewClient(c Config) (*Client, error) {
 	}
 	return &Client{BaseURL: "https://dev.azure.com", Org: c.Org, Project: c.Project, HTTP: &http.Client{Timeout: 30 * time.Second}, Tokens: t}, nil
 }
+func (c *Client) orgURL() string {
+	return strings.TrimRight(c.BaseURL, "/") + "/" + url.PathEscape(c.Org)
+}
+func (c *Client) projectURL() string {
+	return c.orgURL() + "/" + url.PathEscape(c.Project)
+}
 func (c *Client) endpoint(path string, project bool) string {
-	s := strings.TrimRight(c.BaseURL, "/") + "/" + url.PathEscape(c.Org)
 	if project {
-		s += "/" + url.PathEscape(c.Project)
+		return c.projectURL() + "/_apis/" + path
 	}
-	return s + "/_apis/" + path
+	return c.orgURL() + "/_apis/" + path
 }
 
 // APIError keeps status handling separate from the user-facing message.
@@ -234,6 +245,9 @@ func (c *Client) Pipelines(ctx context.Context) ([]Pipeline, error) {
 	return listAll[Pipeline](ctx, c, "pipelines", true, nil)
 }
 
+// activeStatusFilter selects builds that have not finished yet.
+const activeStatusFilter = "inProgress,notStarted,postponed,cancelling"
+
 type Build struct {
 	ID                int                `json:"id"`
 	BuildNumber       string             `json:"buildNumber"`
@@ -260,7 +274,7 @@ func (c *Client) Runs(ctx context.Context, pipeline int) ([]Build, error) {
 	if e != nil {
 		return nil, e
 	}
-	active, e := listAll[Build](ctx, c, "build/builds", true, url.Values{"definitions": {fmt.Sprint(pipeline)}, "statusFilter": {"inProgress,notStarted,postponed,cancelling"}})
+	active, e := listAll[Build](ctx, c, "build/builds", true, url.Values{"definitions": {fmt.Sprint(pipeline)}, "statusFilter": {activeStatusFilter}})
 	if e != nil {
 		return nil, e
 	}
@@ -281,7 +295,7 @@ func (c *Client) Build(ctx context.Context, id int) (Build, error) {
 	return b, e
 }
 func (c *Client) RunURL(id int) string {
-	return strings.TrimRight(c.BaseURL, "/") + "/" + url.PathEscape(c.Org) + "/" + url.PathEscape(c.Project) + "/_build/results?buildId=" + fmt.Sprint(id)
+	return c.projectURL() + "/_build/results?buildId=" + fmt.Sprint(id)
 }
 
 type Record struct {
@@ -352,5 +366,5 @@ func (c *Client) Approvals(ctx context.Context) ([]Approval, error) {
 }
 
 func (c *Client) ActiveRuns(ctx context.Context) ([]Build, error) {
-	return listAll[Build](ctx, c, "build/builds", true, url.Values{"statusFilter": {"inProgress,notStarted,postponed,cancelling"}, "queryOrder": {"queueTimeDescending"}})
+	return listAll[Build](ctx, c, "build/builds", true, url.Values{"statusFilter": {activeStatusFilter}, "queryOrder": {"queueTimeDescending"}})
 }
